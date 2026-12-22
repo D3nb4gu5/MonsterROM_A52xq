@@ -1,21 +1,275 @@
-name: Build MonsterROM A52xq
+name: Build UN1CA A52 5G
 
 on:
   workflow_dispatch:
+permissions:
+  contents: write
 
 jobs:
-  build:
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Checkout MonsterROM
-        uses: actions/checkout@v4
+  build-a52xq:
+    name: Build ROM (a52xq)
+    runs-on: ubuntu-24.04
 
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v5
+        with:
+          submodules: 'recursive'
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc
+          sudo docker image prune --all --force
+          sudo docker builder prune -a
+
+      - name: Free disk space (2)
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+
+      - name: Set up build environment
+        run: |
+          sudo apt update
+          DEBIAN_FRONTEND=noninteractive sudo apt install -yq \
+            attr ccache clang ffmpeg fuse2fs libbrotli-dev libbz2-dev \
+            libgtest-dev libprotobuf-dev libunwind-dev libpcre2-dev \
+            libzstd-dev lld protobuf-compiler webp
+          sudo modprobe erofs f2fs
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@https://github.com"
+          echo -n "${{ secrets.PLATFORM_KEY_PK8 }}" | base64 --decode > security/un1ca_platform.pk8
+          echo -n "${{ secrets.PLATFORM_KEY_PEM }}" | base64 --decode > security/un1ca_platform.x509.pem
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Free Disk Space (~25 GB)
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/ghc
+          sudo swapoff -a && sudo fallocate -l 16G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+          df -h
       - name: Import target a52xq & platform sm7225
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git clone --depth=1 -b seventeen-a52xq "https://x-access-token:${GH_TOKEN}@https://github.com" k4_ref
+          git clone --depth=1 -b seventeen-a52xq "https://x-access-token:${GH_TOKEN}@github.com/D3nb4gu5/k4_un1ca.git" k4_ref
           rm -rf target/a52xq platform/sm7225
           cp -r k4_ref/target/a52xq target/a52xq
           [ -d k4_ref/platform/sm7225 ] && cp -r k4_ref/platform/sm7225 platform/sm7225
           rm -rf k4_ref
+          
+
+      - name: Generate build config
+        run: |
+          source ./buildenv.sh a52xq
+          {
+            echo "DEBUG=$DEBUG"
+            echo "SRC_DIR=$SRC_DIR"
+            echo "OUT_DIR=$OUT_DIR"
+            echo "ODIN_DIR=$ODIN_DIR"
+            echo "FW_DIR=$FW_DIR"
+            echo "TOOLS_DIR=$TOOLS_DIR"
+            echo "APKTOOL_DIR=$APKTOOL_DIR"
+            echo "WORK_DIR=$WORK_DIR"
+            echo "TMP_DIR=$TMP_DIR"
+          } >> "$GITHUB_ENV"
+          sed -e "/Automatically/d" -e "s/\r//g" -e 's/"//g' "$OUT_DIR/config.sh" >> "$GITHUB_ENV"
+          echo "$TOOLS_DIR/bin" >> "$GITHUB_PATH"
+      - name: Cache Build Dependencies & Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            external
+            out/tools
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: deps-a52xq-v1
+          restore-keys: |
+            deps-a52xq-v1-
+
+      - name: Build dependencies
+        env:
+         GH_TOKEN: ${{ github.token }}
+        run: |
+         set -e
+         mkdir -p "$TOOLS_DIR/bin"
+         
+         # 1. Unduh Apktool v3.0.3 Resmi (Kompatibel One UI 9 / Android 17)
+         echo "Mengunduh Apktool v3.0.3..."
+         curl -fL --retry 3 -o "$TOOLS_DIR/bin/apktool.jar" "https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar"
+         test -s "$TOOLS_DIR/bin/apktool.jar"
+         
+         if [ -f "external/apktool/scripts/linux/apktool" ]; then
+          cp -a external/apktool/scripts/linux/apktool "$TOOLS_DIR/bin/apktool"
+          else
+          printf '#!/bin/bash\nexec java -jar "$(dirname "$0")/apktool.jar" "$@"\n' > "$TOOLS_DIR/bin/apktool"
+          fi
+          chmod +x "$TOOLS_DIR/bin/apktool"
+          
+         
+          # 2. Reset external/make.sh bersih & nonaktifkan build Gradle
+          curl -fL --retry 3 -o external/make.sh "https://raw.githubusercontent.com/kusti420/k4_un1ca/seventeen-s26u/external/make.sh"
+          chmod +x external/make.sh
+          sed -i 's/^APKTOOL=true/APKTOOL=false/g' external/make.sh
+          
+          
+          # 3 Build sisa dependencies lainnya (erofs-utils, android-tools, samloader, dll)
+          sed -i 's/^SIGNAPK=false/SIGNAPK=true/g' external/make.sh
+
+         ./scripts/build_dependencies.sh
+
+      - name: Restore cached firmwares archive
+        id: cache-fw
+        uses: actions/cache@v4
+        with:
+          path: fw-cache.tar.zst
+          key: fw-a52xq-zst-v2
+
+      - name: Unpack cached firmwares
+        if: steps.cache-fw.outputs.cache-hit == 'true'
+        run: |
+          mkdir -p out
+          tar --zstd -xf fw-cache.tar.zst -C out
+
+      - name: Download stock firmwares
+        if: steps.cache-fw.outputs.cache-hit != 'true'
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 120
+          max_attempts: 3
+          retry_on: error
+          command: ./scripts/download_fw.sh
+
+      - name: Extract stock firmwares
+        if: steps.cache-fw.outputs.cache-hit != 'true'
+        run: |
+          ./scripts/extract_fw.sh
+          tar -I "zstd -3 -T0" -cf fw-cache.tar.zst -C out fw
+
+      - name: Save cache (Always)
+        if: always() && steps.cache-fw.outputs.cache-hit != 'true' && hashFiles('fw-cache.tar.zst') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: fw-cache.tar.zst
+          key: fw-a52xq-zst-v2
+          
+      - name: Skip incompatible HMA patch
+        run: |
+          rm -f unica/mods/hma/smali/system/framework/services.jar/0001-Introduce-HideAppListUtils.patch
+
+      - name: Fix knoxpatch AttestationUtils path
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          p = Path("unica/mods/knoxpatch/customize.sh")
+          text = p.read_text()
+
+          old_block = (
+              'SMALI_PATCH "system" "system/framework/services.jar" \\\n'
+              '    "smali_classes2/com/samsung/android/security/keystore/AttestationUtils.smali" "replace" \\'
+          )
+          new_block = (
+              'DECODE_APK "system" "system/framework/services.jar"\n'
+              'ATTEST_SMALI="$(find "$APKTOOL_DIR" -path "*/services.jar/smali*/com/samsung/android/security/keystore/AttestationUtils.smali" 2>/dev/null '
+            '| sed "s|.*/services.jar/||" | head -n 1)"\n'
+
+              'if [ -n "$ATTEST_SMALI" ]; then\n'
+              '    SMALI_PATCH "system" "system/framework/services.jar" \\\n'
+              '        "$ATTEST_SMALI" "replace" \\'
+          )
+
+          assert old_block in text, "Baris target tidak ditemukan"
+          start = text.index(old_block)
+          end = text.index("\n\n", start)
+          updated = text[start:end].replace(old_block, new_block, 1) + '\nelse\n    LOGW "AttestationUtils.smali not found, skipping patch"\nfi'
+          p.write_text(text[:start] + updated + text[end:])
+          print("Patched AttestationUtils.smali lookup")
+          EOF
+          
+      - name: Clean cache archive before Build ROM
+        run: rm -f fw-cache.tar.zst && df -h
+
+      - name: Build ROM
+        run: |
+         mkdir -p target/a52xq/overlay
+         cp -r target/a52sxq/overlay/* target/a52xq/overlay/ 2>/dev/null || true
+
+         sed -i 's/ABORT "PowerManagerUtil.smali not found/LOGW "PowerManagerUtil.smali not found/g' unica/patches/product_feature/customize.sh || true
+         sed -i 's/ABORT "No KnoxGuard service constructor/LOGW "No KnoxGuard service constructor/g' unica/mods/knoxpatch/customize.sh || true
+         rm -f unica/mods/pif/services.jar/0001-Introduce-PlayIntegrityHooks.patch
+         
+         # Ubah ABORT menjadi peringatan kuning (LOGW) pada mods opsional
+         for MOD in preload bootanim bootsound callsounds monotype device_image miracle outdoor pinconfirm multiuser gamesprops tweaks settings daagent debug pif keybox hma; do
+          [ -f "unica/mods/${MOD}/customize.sh" ] && sed -i 's/ABORT "/LOGW "/g' "unica/mods/${MOD}/customize.sh"
+          done
+          
+          # Ubah ABORT menjadi peringatan kuning (LOGW) pada patches yang tidak disupport hardware a52xq
+          for PATCH in spen ese saiv legacy camera dvfs nfc bluetooth; do
+          [ -f "unica/patches/${PATCH}/customize.sh" ] && sed -i 's/ABORT "/LOGW "/g' "unica/patches/${PATCH}/customize.sh"
+          done
+          export _JAVA_OPTIONS="-Xmx4g"
+          rm -rf out/target out/work_dir
+          sed -i 's/ -srp//g' scripts/apktool.sh
+          export ALLOW_NO_PROFMAN=true
+          ./scripts/make_rom.sh --build-rom-zip
+         
+      - name: Suntikkan Kernel & ODM UN1CA 3.2.0 ke ZIP
+        run: |
+          sudo apt-get install -y zip unzip curl
+          REPO_PATH="D3nb4gu5/k4_un1ca/releases/download/Kernel_A52xq"
+          BASE_URL="https://github.com{REPO_PATH}"
+
+          for FILE in odm.new.dat.br odm.transfer.list kernel-a52xq-custom.zip; do
+            curl -fL --retry 3 -s "${BASE_URL}/${FILE}" -o "${FILE}"
+          done
+
+          ROM_ZIP=$(find out -maxdepth 2 -name "*.zip" ! -name "target_files*" | head -n 1)
+          unzip -o "$ROM_ZIP" boot.img dynamic_partitions_op_list
+
+          mkdir -p ak3_tmp
+          unzip -q kernel-a52xq-custom.zip -d ak3_tmp
+          curl -fL --retry 3 -s "https://githubusercontent.com" -o magiskboot
+          chmod +x magiskboot
+
+          ./magiskboot unpack boot.img
+          if [ -f ak3_tmp/Image.gz-dtb ]; then
+            cp -f ak3_tmp/Image.gz-dtb kernel
+          elif [ -f ak3_tmp/Image.gz ]; then
+            cp -f ak3_tmp/Image.gz kernel
+          elif [ -f ak3_tmp/Image ]; then
+            cp -f ak3_tmp/Image kernel
+          fi
+          [ -f ak3_tmp/dtb ] && cp -f ak3_tmp/dtb dtb
+          ./magiskboot repack boot.img boot_new.img
+          mv -f boot_new.img boot.img
+          printf "SEANDROIDENFORCE" >> boot.img
+
+          sed -i 's/^resize odm .*/resize odm 700000/' dynamic_partitions_op_list
+          zip -0 "$ROM_ZIP" boot.img odm.new.dat.br odm.transfer.list dynamic_partitions_op_list
+          rm -rf ak3_tmp magiskboot kernel dtb ramdisk.cpio kernel-a52xq-custom.zip
+
+          
+          
+      - name: Upload ROM to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ROM_ZIP=$(find out -maxdepth 2 -name "*.zip" ! -name "*target_files*" | head -n 1)
+          test -f "$ROM_ZIP"
+          BASENAME=$(basename "$ROM_ZIP")
+          mkdir -p upload_parts
+          split -b 1900M -d "$ROM_ZIP" "upload_parts/${BASENAME}.part"
+          TAG="build-$(date +%Y%m%d-%H%M%S)"
+          gh release create "$TAG" upload_parts/* \
+            --title "UN1CA Build ($TAG)" \
+            --notes "Gabungkan file di PC/Termux dengan perintah: cat ${BASENAME}.part* > ${BASENAME}"
+
+            
