@@ -60,7 +60,7 @@ jobs:
         env:
          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git clone --depth=1 -b seventeen-a52xq "https://x-access-token:${GH_TOKEN}@github.com/D3nb4gu5/k4_un1ca.git" k4_ref
+          git clone --depth=1 -b seventeen-s26u "https://x-access-token:${GH_TOKEN}@github.com/D3nb4gu5/k4_un1ca.git" k4_ref
           rm -rf target/a52xq platform/sm7225
           cp -r k4_ref/target/a52xq target/a52xq
           [ -d k4_ref/platform/sm7225 ] && cp -r k4_ref/platform/sm7225 platform/sm7225
