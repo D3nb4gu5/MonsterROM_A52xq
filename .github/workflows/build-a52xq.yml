@@ -55,6 +55,7 @@ jobs:
           sudo swapon /swapfile
           free -h
           df -h
+          
       - name: Import target a52xq & platform sm7225
         env:
          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
