@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "a52xq-v1)"
+        description: "Rom a52xq"
         required: false
         default: "a52xq-v1"
       kernel_url:
