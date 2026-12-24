@@ -87,14 +87,16 @@ jobs:
 
       - name: Download and extract firmware
         run: |
-          set -euo pipefail
+          set -eo pipefail
+          export SRC_DIR="$PWD"
           source ./buildenv.sh a52xq
           if [ -x ./scripts/download_fw.sh ]; then
-            ./scripts/download_fw.sh
+          ./scripts/download_fw.sh
           fi
           if [ -x ./scripts/extract_fw.sh ]; then
-            ./scripts/extract_fw.sh
+          ./scripts/extract_fw.sh
           fi
+
 
       - name: Save firmware cache (tetap tersimpan meski build gagal)
         if: always() && steps.fw-cache.outputs.cache-hit != 'true'
@@ -181,16 +183,18 @@ jobs:
 
       - name: Build UN1CA for a52xq
         run: |
-          set -euo pipefail
+          set -eo pipefail
+          export SRC_DIR="$PWD"
           source ./buildenv.sh a52xq
           if [ -f target/a52xq/post_mods.sh ]; then
-            export TARGET_POST_MODS="$PWD/target/a52xq/post_mods.sh"
+          export TARGET_POST_MODS="$PWD/target/a52xq/post_mods.sh"
           fi
           if [ -x ./scripts/make_rom.sh ]; then
-            ./scripts/make_rom.sh
+          ./scripts/make_rom.sh
           else
-            unica build
+          unica build
           fi
+
 
       - name: Collect and split output zip (1900 MB per part)
         id: output
