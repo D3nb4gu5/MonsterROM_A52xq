@@ -1,0 +1,48 @@
+name: Setup target a52xq
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: seventeen
+
+      - name: Salin struktur a52q ke a52xq dan sesuaikan
+        run: |
+          mkdir -p target/a52xq
+          for item in camera dvfs installer overlay vintf sff.sh; do
+            rm -rf "target/a52xq/$item"
+            cp -r "target/a52q/$item" "target/a52xq/$item"
+          done
+
+          # Sesuaikan nama file DVFS/SIOP dari sm7125/a52q ke sm7225/a52xq
+          if [ -d target/a52xq/dvfs ]; then
+            for f in target/a52xq/dvfs/*; do
+              [ -f "$f" ] || continue
+              newname="$(basename "$f" | sed -e 's/a52q/a52xq/g' -e 's/sm7125/sm7225/g')"
+              if [ "$(basename "$f")" != "$newname" ]; then
+                mv "$f" "target/a52xq/dvfs/$newname"
+              fi
+            done
+          fi
+
+          # Ganti referensi teks a52q / SM-A525 / sm7125 di file teks
+          find target/a52xq -type f ! -name "config.sh" ! -name "post_mods.sh" \
+            \( -name "*.sh" -o -name "*.xml" -o -name "*.prop" -o -name "*.txt" \) -exec \
+            sed -i \
+              -e 's/a52q/a52xq/g' \
+              -e 's/A525/A526/g' \
+              -e 's/sm7125/sm7225/g' {} +
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
+          git add target/a52xq
+          git diff --cached --quiet || git commit -m "target: add a52xq base files from a52q"
+          git push
