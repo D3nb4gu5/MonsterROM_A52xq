@@ -89,6 +89,11 @@ jobs:
         run: |
           set -eo pipefail
           export SRC_DIR="$PWD"
+          while IFS='=' read -r k v; do
+            [[ "$k" =~ ^TARGET_[A-Z0-9_]+$ ]] || continue
+            grep -q "^${k}=" target/a52xq/config.sh || echo "${k}=${v}" >> target/a52xq/config.sh
+          done < target/a52q/config.sh
+
           source ./buildenv.sh a52xq
           if [ -x ./scripts/download_fw.sh ]; then
           ./scripts/download_fw.sh
