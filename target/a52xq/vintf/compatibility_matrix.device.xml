@@ -2,8 +2,6 @@
     Input:
         vendor/qcom/opensource/core-utils/vendor_framework_compatibility_matrix.xml
         vendor/samsung/interfaces/camera/provider/aidl/framework_compatibility_matrix.xml
-        vendor/samsung/interfaces/wifi/supplicant/3.1/framework_compatibility_matrix.xml
-        vendor/samsung/interfaces/wifi/2.3/framework_compatibility_matrix.xml
         vendor/samsung/interfaces/snap/aidl/framework_compatibility_matrix.xml
         vendor/samsung/interfaces/nfc/2.0/device_framework_compatibility_matrix.xml
         vendor/samsung/interfaces/security/engmode/1.0/framework_compatibility_matrix.xml
@@ -202,13 +200,6 @@
     <hal format="hidl">
         <name>android.hardware.wifi.supplicant</name>
         <version>1.0-2</version>
-        <interface>
-            <name>ISupplicant</name>
-            <instance>default</instance>
-        </interface>
-    </hal>
-    <hal format="aidl">
-        <name>android.hardware.wifi.supplicant</name>
         <interface>
             <name>ISupplicant</name>
             <instance>default</instance>
@@ -2082,14 +2073,6 @@
             <instance>default</instance>
         </interface>
     </hal>
-    <hal format="hidl">
-        <name>vendor.samsung.hardware.wifi</name>
-        <version>2.0-3</version>
-        <interface>
-            <name>ISehWifi</name>
-            <instance>default</instance>
-        </interface>
-    </hal>
     <hal format="aidl">
         <name>vendor.samsung.hardware.wifi</name>
         <interface>
@@ -2101,14 +2084,6 @@
         <name>vendor.samsung.hardware.wifi.nan</name>
         <interface>
             <name>IWifiVendorNan</name>
-            <instance>default</instance>
-        </interface>
-    </hal>
-    <hal format="hidl">
-        <name>vendor.samsung.hardware.wifi.supplicant</name>
-        <version>3.0-1</version>
-        <interface>
-            <name>ISehSupplicant</name>
             <instance>default</instance>
         </interface>
     </hal>
