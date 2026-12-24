@@ -56,11 +56,20 @@ jobs:
             libunwind-dev libpcre2-dev libzstd-dev lld \
             protobuf-compiler python3 python3-pip unzip webp zip
           sudo modprobe erofs f2fs || true
-
-      - name: Setup JDK 21
+          
+      - name: Setup JDK 21 (Zulu)
+        id: jdk_zulu
+        continue-on-error: true
         uses: actions/setup-java@v5
         with:
-          distribution: temurin
+          distribution: zulu
+          java-version: "21"
+      
+      - name: Setup JDK 21 (Corretto fallback)
+        if: steps.jdk_zulu.outcome == 'failure'
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
           java-version: "21"
 
       - name: Setup git identity and signing keys
