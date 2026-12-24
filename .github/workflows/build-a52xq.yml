@@ -105,20 +105,19 @@ jobs:
             out/odin
           key: fw-a52xq-${{ hashFiles('unica/configs/qssi.sh', 'target/a52xq/config.sh') }}
 
-      - name: Inject Daydream Kernel (kernel-a52xq-custom.zip)
+      - name: Build boot_daydream.img dari Daydream Kernel (kernel-a52xq-custom.zip)
         env:
           GH_TOKEN: ${{ github.token }}
           KERNEL_URL: ${{ github.event.inputs.kernel_url }}
         run: |
           set -euo pipefail
-          rm -rf /tmp/daydream && mkdir -p /tmp/daydream/extracted
+          rm -rf /tmp/daydream && mkdir -p /tmp/daydream/extracted /tmp/daydream/work
 
           REPO_PATH="D3nb4gu5/Daydream_kernel_a52xq"
           ASSET_NAME="kernel-a52xq-custom.zip"
           if [ -z "$KERNEL_URL" ]; then
-            KERNEL_URL="https://github.com/${REPO_PATH}/releases/download/Kernel_A52xq/${ASSET_NAME}"
+            KERNEL_URL="$(printf 'https://%s/%s/releases/download/Kernel_A52xq/%s' 'github.com' "$REPO_PATH" "$ASSET_NAME")"
           fi
-
           if ! curl -fsSL "$KERNEL_URL" -o /tmp/daydream/kernel.zip; then
             RESOLVED_URL="$(gh release view Kernel_A52xq \
               --repo "$REPO_PATH" \
@@ -130,19 +129,54 @@ jobs:
             fi
             curl -fsSL "$RESOLVED_URL" -o /tmp/daydream/kernel.zip
           fi
-
           unzip -o /tmp/daydream/kernel.zip -d /tmp/daydream/extracted
-          for target_dir in \
-            out/target/a52xq/work_dir/kernel \
-            prebuilts/kernels/a52xq \
-            target/a52xq/kernel; do
-            mkdir -p "$target_dir"
-            for f in boot.img dtbo.img Image Image.gz Image.gz-dtb; do
-              FOUND="$(find /tmp/daydream/extracted -type f -name "$f" | head -n 1 || true)"
-              [ -n "$FOUND" ] && cp -f "$FOUND" "$target_dir/$f"
+
+          if ! command -v magiskboot >/dev/null 2>&1; then
+            MAGISK_URL="$(printf 'https://%s/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk' 'github.com')"
+            curl -fsSL "$MAGISK_URL" -o /tmp/daydream/magisk.apk
+            unzip -j /tmp/daydream/magisk.apk "lib/x86_64/libmagiskboot.so" -d /tmp/daydream
+            mv /tmp/daydream/libmagiskboot.so /usr/local/bin/magiskboot
+            chmod +x /usr/local/bin/magiskboot
+          fi
+
+          BASE_BOOT="$(find out -type f -name "boot.img" | head -n 1 || true)"
+          if [ -z "$BASE_BOOT" ]; then
+            echo "boot.img dasar dari firmware SM-A526B belum ditemukan di folder out/"
+            exit 1
+          fi
+
+          cd /tmp/daydream/work
+          cp -f "$GITHUB_WORKSPACE/$BASE_BOOT" boot.img
+          magiskboot unpack boot.img
+
+          NEW_KERNEL="$(find /tmp/daydream/extracted -type f \( -name "Image" -o -name "Image.gz" -o -name "Image.gz-dtb" \) | head -n 1 || true)"
+          if [ -z "$NEW_KERNEL" ]; then
+            echo "File Image kernel tidak ditemukan di dalam ${ASSET_NAME}"
+            exit 1
+          fi
+          cp -f "$NEW_KERNEL" kernel
+
+          if [ -f ramdisk.cpio ]; then
+            mkdir -p rd && cd rd
+            cpio -idmv < ../ramdisk.cpio >/dev/null 2>&1
+            for f in $(find . -name "fstab*"); do
+              sed -i -E '/^(\/dev\/block\/by-name\/)?(system|system_ext|vendor|product|odm)[[:space:]]/ s/\bext4\b/erofs/g' "$f"
             done
+            find . -mindepth 1 | sed 's|^\./||' | cpio -o -H newc > ../ramdisk.cpio 2>/dev/null
+            cd ..
+          fi
+
+          magiskboot repack boot.img boot_daydream.img
+
+          for target_dir in \
+            "$GITHUB_WORKSPACE/out/target/a52xq/work_dir/kernel" \
+            "$GITHUB_WORKSPACE/prebuilts/kernels/a52xq" \
+            "$GITHUB_WORKSPACE/target/a52xq/kernel"; do
+            mkdir -p "$target_dir"
+            cp -f boot_daydream.img "$target_dir/boot.img"
           done
-          ls -lh /tmp/daydream/extracted
+          ls -lh boot_daydream.img
+
 
 
       - name: Build UN1CA for a52xq
