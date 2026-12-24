@@ -4,9 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "a52xq-v1"
+        description: "a52xq-v1)"
         required: false
         default: "a52xq-v1"
+      kernel_url:
+        description: "URL langsung zip Daydream Kernel"
+        required: false
+        default: ""
+
 
 permissions:
   contents: write
@@ -60,13 +65,85 @@ jobs:
 
       - name: Setup git identity and signing keys
         run: |
+          
           git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@https://github.com"
+          git config --global user.email "$(printf '%s@%s' '41898282+github-actions[bot]' 'https://github.com')"
           if [ -n "${{ secrets.PLATFORM_PK8 }}" ] && [ -n "${{ secrets.PLATFORM_PEM }}" ]; then
             mkdir -p security
             echo -n "${{ secrets.PLATFORM_PK8 }}" | base64 --decode > security/unica_platform.pk8
             echo -n "${{ secrets.PLATFORM_PEM }}" | base64 --decode > security/unica_platform.x509.pem
           fi
+
+      - name: Restore firmware cache
+        id: fw-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            out/fw
+            out/odin
+          key: fw-a52xq-${{ hashFiles('unica/configs/qssi.sh', 'target/a52xq/config.sh') }}
+          restore-keys: |
+            fw-a52xq-
+
+      - name: Download and extract firmware
+        run: |
+          set -euo pipefail
+          source ./buildenv.sh a52xq
+          if [ -x ./scripts/download_fw.sh ]; then
+            ./scripts/download_fw.sh
+          fi
+          if [ -x ./scripts/extract_fw.sh ]; then
+            ./scripts/extract_fw.sh
+          fi
+
+      - name: Save firmware cache (tetap tersimpan meski build gagal)
+        if: always() && steps.fw-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            out/fw
+            out/odin
+          key: fw-a52xq-${{ hashFiles('unica/configs/qssi.sh', 'target/a52xq/config.sh') }}
+
+      - name: Inject Daydream Kernel (kernel-a52xq-custom.zip)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KERNEL_URL: ${{ github.event.inputs.kernel_url }}
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/daydream && mkdir -p /tmp/daydream/extracted
+
+          REPO_PATH="D3nb4gu5/Daydream_kernel_a52xq"
+          ASSET_NAME="kernel-a52xq-custom.zip"
+          if [ -z "$KERNEL_URL" ]; then
+            KERNEL_URL="https://github.com/${REPO_PATH}/releases/download/Kernel_A52xq/${ASSET_NAME}"
+          fi
+
+          if ! curl -fsSL "$KERNEL_URL" -o /tmp/daydream/kernel.zip; then
+            RESOLVED_URL="$(gh release view Kernel_A52xq \
+              --repo "$REPO_PATH" \
+              --json assets \
+              --jq '.assets[] | select(.name == "kernel-a52xq-custom.zip") | .url' | head -n 1)"
+            if [ -z "$RESOLVED_URL" ]; then
+              echo "Aset ${ASSET_NAME} tidak ditemukan di rilis Kernel_A52xq"
+              exit 1
+            fi
+            curl -fsSL "$RESOLVED_URL" -o /tmp/daydream/kernel.zip
+          fi
+
+          unzip -o /tmp/daydream/kernel.zip -d /tmp/daydream/extracted
+          for target_dir in \
+            out/target/a52xq/work_dir/kernel \
+            prebuilts/kernels/a52xq \
+            target/a52xq/kernel; do
+            mkdir -p "$target_dir"
+            for f in boot.img dtbo.img Image Image.gz Image.gz-dtb; do
+              FOUND="$(find /tmp/daydream/extracted -type f -name "$f" | head -n 1 || true)"
+              [ -n "$FOUND" ] && cp -f "$FOUND" "$target_dir/$f"
+            done
+          done
+          ls -lh /tmp/daydream/extracted
+
 
       - name: Build UN1CA for a52xq
         run: |
