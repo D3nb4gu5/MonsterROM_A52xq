@@ -173,13 +173,22 @@ jobs:
           cp -f "$NEW_KERNEL" kernel
 
           if [ -f ramdisk.cpio ]; then
-            mkdir -p rd && cd rd
-            cpio -idmv < ../ramdisk.cpio >/dev/null 2>&1
-            for f in $(find . -name "fstab*"); do
-              sed -i -E '/^(\/dev\/block\/by-name\/)?(system|system_ext|vendor|product|odm)[[:space:]]/ s/\bext4\b/erofs/g' "$f"
-            done
-            find . -mindepth 1 | sed 's|^\./||' | cpio -o -H newc > ../ramdisk.cpio 2>/dev/null
-            cd ..
+            magiskboot cpio ramdisk.cpio "extract fstab.default fstab.default"
+            awk '
+              /^(system|product|vendor|odm)[[:space:]]/ {
+                line_erofs = $0
+                sub(/[[:space:]](ext4|erofs)[[:space:]]/, "\terofs\t", line_erofs)
+                line_ext4 = $0
+                sub(/[[:space:]](ext4|erofs)[[:space:]]/, "\text4\t", line_ext4)
+                print line_erofs
+                print line_ext4
+                next
+              }
+              { print }
+            ' fstab.default > fstab.default.new
+            mv -f fstab.default.new fstab.default
+            magiskboot cpio ramdisk.cpio "add 0644 fstab.default fstab.default"
+            magiskboot cpio ramdisk.cpio test
           fi
 
           magiskboot repack boot.img boot_daydream.img
