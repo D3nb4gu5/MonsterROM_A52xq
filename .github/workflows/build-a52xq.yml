@@ -2,16 +2,6 @@ name: Build UN1CA A52 5G
 
 on:
   workflow_dispatch:
-    inputs:
-      release_tag:
-        description: "UN1CA A52 5G"
-        required: false
-        default: "a52xq-v1"
-      kernel_url:
-        description: "URL langsung zip Daydream Kernel"
-        required: false
-        default: ""
-
 
 permissions:
   contents: write
@@ -56,7 +46,7 @@ jobs:
             libunwind-dev libpcre2-dev libzstd-dev lld \
             protobuf-compiler python3 python3-pip unzip webp zip
           sudo modprobe erofs f2fs || true
-          
+
       - name: Setup JDK 21 (Zulu)
         id: jdk_zulu
         continue-on-error: true
@@ -64,7 +54,7 @@ jobs:
         with:
           distribution: zulu
           java-version: "21"
-      
+
       - name: Setup JDK 21 (Corretto fallback)
         if: steps.jdk_zulu.outcome == 'failure'
         uses: actions/setup-java@v5
@@ -74,7 +64,6 @@ jobs:
 
       - name: Setup git identity and signing keys
         run: |
-          
           git config --global user.name "github-actions[bot]"
           git config --global user.email "$(printf '%s@%s' '41898282+github-actions[bot]' 'https://github.com')"
           if [ -n "${{ secrets.PLATFORM_PK8 }}" ] && [ -n "${{ secrets.PLATFORM_PEM }}" ]; then
@@ -98,19 +87,20 @@ jobs:
         run: |
           set -eo pipefail
           export SRC_DIR="$PWD"
-          while IFS='=' read -r k v; do
-            [[ "$k" =~ ^TARGET_[A-Z0-9_]+$ ]] || continue
-            grep -q "^${k}=" target/a52xq/config.sh || echo "${k}=${v}" >> target/a52xq/config.sh
-          done < target/a52q/config.sh
+          if [ -f target/a52q/config.sh ]; then
+            while IFS='=' read -r k v; do
+              [[ "$k" =~ ^TARGET_[A-Z0-9_]+$ ]] || continue
+              grep -q "^${k}=" target/a52xq/config.sh || echo "${k}=${v}" >> target/a52xq/config.sh
+            done < target/a52q/config.sh
+          fi
 
           source ./buildenv.sh a52xq
           if [ -x ./scripts/download_fw.sh ]; then
-          ./scripts/download_fw.sh
+            ./scripts/download_fw.sh
           fi
           if [ -x ./scripts/extract_fw.sh ]; then
-          ./scripts/extract_fw.sh
+            ./scripts/extract_fw.sh
           fi
-
 
       - name: Save firmware cache (tetap tersimpan meski build gagal)
         if: always() && steps.fw-cache.outputs.cache-hit != 'true'
@@ -172,7 +162,7 @@ jobs:
           fi
           cp -f "$NEW_KERNEL" kernel
 
-                    if [ -f ramdisk.cpio ]; then
+          if [ -f ramdisk.cpio ]; then
             for fstab_name in fstab.default fstab.emmc fstab.qcom; do
               if magiskboot cpio ramdisk.cpio "extract ${fstab_name} ${fstab_name}" 2>/dev/null && [ -f "$fstab_name" ]; then
                 awk '
@@ -208,30 +198,28 @@ jobs:
           done
           ls -lh boot_daydream.img
 
-
       - name: Build UN1CA for a52xq
         run: |
           set -eo pipefail
           export SRC_DIR="$PWD"
           source ./buildenv.sh a52xq
           if [ -f target/a52xq/post_mods.sh ]; then
-          export TARGET_POST_MODS="$PWD/target/a52xq/post_mods.sh"
+            export TARGET_POST_MODS="$PWD/target/a52xq/post_mods.sh"
           fi
           if [ -x ./scripts/make_rom.sh ]; then
-          ./scripts/make_rom.sh
+            ./scripts/make_rom.sh -z
           else
-          unica build
+            unica build
           fi
-
 
       - name: Collect and split output zip (1900 MB per part)
         id: output
         run: |
           set -euo pipefail
           rm -rf dist && mkdir -p dist
-          ZIP_FILE="$(find out -maxdepth 2 -type f -name "*.zip" | head -n 1 || true)"
+          ZIP_FILE="$(find out -maxdepth 2 -type f -name "*.zip" ! -name "*-target_files.zip" | head -n 1 || true)"
           if [ -z "$ZIP_FILE" ]; then
-            echo "Tidak ada file .zip ditemukan di folder out/"
+            echo "Tidak ada file .zip flashable ditemukan di folder out/"
             ls -la out || true
             exit 1
           fi
@@ -243,10 +231,7 @@ jobs:
           else
             cp "$ZIP_FILE" "dist/${BASE_NAME}"
           fi
-          TAG="${{ github.event.inputs.release_tag }}"
-          if [ -z "$TAG" ]; then
-            TAG="a52xq-build-${{ github.run_number }}"
-          fi
+          TAG="a52xq-build-${{ github.run_number }}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "base_name=$BASE_NAME" >> "$GITHUB_OUTPUT"
           ls -lh dist/
@@ -258,7 +243,11 @@ jobs:
           set -euo pipefail
           TAG="${{ steps.output.outputs.tag }}"
           BASE_NAME="${{ steps.output.outputs.base_name }}"
-          gh release create "$TAG" dist/* \
-            --title "MonsterROM A52 5G ($TAG)" \
-            --notes "Gabungkan pecahan di terminal HP/recovery: cat ${BASE_NAME}.* > ${BASE_NAME}" \
-            --prerelease
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --title "MonsterROM A52 5G ($TAG)" \
+              --notes "Gabungkan pecahan di terminal HP/recovery: cat ${BASE_NAME}.* > ${BASE_NAME}" \
+              --prerelease
+          fi
