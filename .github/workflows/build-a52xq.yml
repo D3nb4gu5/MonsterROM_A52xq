@@ -247,14 +247,21 @@ jobs:
           set -eo pipefail
           export SRC_DIR="$PWD"
           source ./buildenv.sh a52xq
+          
           if [ -f target/a52xq/post_mods.sh ]; then
             export TARGET_POST_MODS="$PWD/target/a52xq/post_mods.sh"
+            [ -d out/target/a52xq/work_dir ] && WORK_DIR="$PWD/out/target/a52xq/work_dir" bash target/a52xq/post_mods.sh || true
           fi
+
           if [ -x ./scripts/make_rom.sh ]; then
             ./scripts/make_rom.sh -z
           else
             unica build
           fi
+          
+          for f in out/target/a52xq/work_dir/vendor/etc/fstab.{default,emmc,qcom}; do
+            [ -f "$f" ] && echo "=== $f ===" && grep -E '^(system|system_ext|product|vendor|odm)[[:space:]]' "$f" || true
+          done
 
       - name: Collect and split output zip (1900 MB per part)
         id: output
