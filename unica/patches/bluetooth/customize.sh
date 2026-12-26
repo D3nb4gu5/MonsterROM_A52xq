@@ -289,7 +289,7 @@ BLUETOOTH_MAIN()
     fi
     APP="app/$(basename "$(dirname "${APKS[0]}")")/Bluetooth.apk"
     if $SOURCE_BLUETOOTH_SUPPORT_A2DPSINK_PROFILE && ! $TARGET_BLUETOOTH_SUPPORT_A2DPSINK_PROFILE; then
-        BLUETOOTH_PATCH "$APP" "$MODPATH/a2dp_sink/Bluetooth.apk/0001-Disable-SUPPORT_A2DPSINK_PROFILE-support.patch" || return 1
+        #BLUETOOTH_PATCH "$APP" "$MODPATH/a2dp_sink/Bluetooth.apk/0001-Disable-SUPPORT_A2DPSINK_PROFILE-support.patch" || return 1
         BLUETOOTH_PATCH javalib/framework-bluetooth.jar "$MODPATH/a2dp_sink/framework-bluetooth.jar/0001-Disable-SUPPORT_A2DPSINK_PROFILE-support.patch" || return 1
     fi
     if ! $SOURCE_BLUETOOTH_SUPPORT_A2DP_SBM && $TARGET_BLUETOOTH_SUPPORT_A2DP_SBM; then
