@@ -188,7 +188,7 @@ def main():
     args = parser.parse_args()
     prefix = args.tools_dir.absolute() / "host-perl" / CACHE_NAME
     try:
-        if args.check:
+        if args.check and prefix.exists():
             check(prefix)
         else:
             install(prefix)
