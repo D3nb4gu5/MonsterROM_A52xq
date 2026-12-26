@@ -37,15 +37,56 @@ jobs:
           sudo mkswap /swapfile
           sudo swapon /swapfile
 
+      - name: Restore apt cache
+        id: apt-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/apt-cache
+          key: apt-ubuntu24-a52xq-v1
+
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          DEBIAN_FRONTEND=noninteractive sudo apt-get install -y \
-            attr ccache clang curl ffmpeg fuse2fs git jq \
-            libbrotli-dev libbz2-dev libgtest-dev libprotobuf-dev \
-            libunwind-dev libpcre2-dev libzstd-dev lld \
-            protobuf-compiler python3 python3-pip unzip webp zip
+          set -eo pipefail
+          mkdir -p /tmp/apt-cache/partial
+          if [ "${{ steps.apt-cache.outputs.cache-hit }}" = "true" ] && ls /tmp/apt-cache/*.deb >/dev/null 2>&1; then
+            sudo dpkg -i /tmp/apt-cache/*.deb || true
+            sudo apt-get -o Dir::Cache::archives="/tmp/apt-cache" install -f -y --no-download || {
+              sudo apt-get update
+              DEBIAN_FRONTEND=noninteractive sudo apt-get -o Dir::Cache::archives="/tmp/apt-cache" install -y --download-only attr ccache clang curl ffmpeg fuse2fs git jq libbrotli-dev libbz2-dev libgtest-dev libprotobuf-dev libunwind-dev libpcre2-dev libzstd-dev lld protobuf-compiler python3 python3-pip unzip webp zip
+              DEBIAN_FRONTEND=noninteractive sudo apt-get -o Dir::Cache::archives="/tmp/apt-cache" install -f -y
+            }
+          else
+            sudo apt-get update
+            DEBIAN_FRONTEND=noninteractive sudo apt-get -o Dir::Cache::archives="/tmp/apt-cache" install -y attr ccache clang curl ffmpeg fuse2fs git jq libbrotli-dev libbz2-dev libgtest-dev libprotobuf-dev libunwind-dev libpcre2-dev libzstd-dev lld protobuf-compiler python3 python3-pip unzip webp zip
+          fi
           sudo modprobe erofs f2fs || true
+
+      - name: Save apt cache
+        if: always() && steps.apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/apt-cache
+          key: apt-ubuntu24-a52xq-v1
+
+      - name: Restore ccache and kernel tools cache
+        id: tools-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.ccache
+            /tmp/daydream-cache
+          key: tools-a52xq-${{ github.run_id }}
+          restore-keys: |
+            tools-a52xq-
+
+      - name: Configure ccache
+        run: |
+          mkdir -p ~/.ccache /tmp/daydream-cache
+          echo "USE_CCACHE=1" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          ccache -M 5G
+          ccache -z
+
 
       - name: Setup JDK 21 (Zulu)
         id: jdk_zulu
@@ -114,35 +155,38 @@ jobs:
       - name: Build boot_daydream.img dari Daydream Kernel (kernel-a52xq-custom.zip)
         env:
           GH_TOKEN: ${{ github.token }}
-          KERNEL_URL: ${{ github.event.inputs.kernel_url }}
         run: |
           set -euo pipefail
           rm -rf /tmp/daydream && mkdir -p /tmp/daydream/extracted /tmp/daydream/work
 
           REPO_PATH="D3nb4gu5/Daydream_kernel_a52xq"
           ASSET_NAME="kernel-a52xq-custom.zip"
-          if [ -z "$KERNEL_URL" ]; then
+          mkdir -p /tmp/daydream-cache
+          if [ -s /tmp/daydream-cache/kernel.zip ]; then
+            cp -f /tmp/daydream-cache/kernel.zip /tmp/daydream/kernel.zip
+          else
             KERNEL_URL="$(printf 'https://%s/%s/releases/download/Kernel_A52xq/%s' 'github.com' "$REPO_PATH" "$ASSET_NAME")"
-          fi
-          if ! curl -fsSL "$KERNEL_URL" -o /tmp/daydream/kernel.zip; then
-            RESOLVED_URL="$(gh release view Kernel_A52xq \
-              --repo "$REPO_PATH" \
-              --json assets \
-              --jq '.assets[] | select(.name == "kernel-a52xq-custom.zip") | .url' | head -n 1)"
-            if [ -z "$RESOLVED_URL" ]; then
-              echo "Aset ${ASSET_NAME} tidak ditemukan di rilis Kernel_A52xq"
-              exit 1
+            if ! curl -fsSL "$KERNEL_URL" -o /tmp/daydream/kernel.zip; then
+              RESOLVED_URL="$(gh release view Kernel_A52xq --repo "$REPO_PATH" --json assets --jq '.assets[] | select(.name == "kernel-a52xq-custom.zip") | .url' | head -n 1)"
+              if [ -z "$RESOLVED_URL" ]; then
+                echo "Aset ${ASSET_NAME} tidak ditemukan di rilis Kernel_A52xq"
+                exit 1
+              fi
+              curl -fsSL "$RESOLVED_URL" -o /tmp/daydream/kernel.zip
             fi
-            curl -fsSL "$RESOLVED_URL" -o /tmp/daydream/kernel.zip
+            cp -f /tmp/daydream/kernel.zip /tmp/daydream-cache/kernel.zip
           fi
           unzip -o /tmp/daydream/kernel.zip -d /tmp/daydream/extracted
 
-          if ! command -v magiskboot >/dev/null 2>&1; then
+          if [ -x /tmp/daydream-cache/magiskboot ]; then
+            sudo cp -f /tmp/daydream-cache/magiskboot /usr/local/bin/magiskboot
+          elif ! command -v magiskboot >/dev/null 2>&1; then
             MAGISK_URL="$(printf 'https://%s/topjohnwu/Magisk/releases/download/v28.1/Magisk-v28.1.apk' 'github.com')"
             curl -fsSL "$MAGISK_URL" -o /tmp/daydream/magisk.apk
             unzip -j /tmp/daydream/magisk.apk "lib/x86_64/libmagiskboot.so" -d /tmp/daydream
-            mv /tmp/daydream/libmagiskboot.so /usr/local/bin/magiskboot
-            chmod +x /usr/local/bin/magiskboot
+            mv /tmp/daydream/libmagiskboot.so /tmp/daydream-cache/magiskboot
+            chmod +x /tmp/daydream-cache/magiskboot
+            sudo cp -f /tmp/daydream-cache/magiskboot /usr/local/bin/magiskboot
           fi
 
           BASE_BOOT="$(find out -type f -name "boot.img" | head -n 1 || true)"
@@ -251,3 +295,13 @@ jobs:
               --notes "Gabungkan pecahan di terminal HP/recovery: cat ${BASE_NAME}.* > ${BASE_NAME}" \
               --prerelease
           fi
+          
+      - name: Save ccache and kernel tools cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.ccache
+            /tmp/daydream-cache
+          key: tools-a52xq-${{ github.run_id }}
+
