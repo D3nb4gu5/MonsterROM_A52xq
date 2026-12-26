@@ -172,26 +172,32 @@ jobs:
           fi
           cp -f "$NEW_KERNEL" kernel
 
-          if [ -f ramdisk.cpio ]; then
-            magiskboot cpio ramdisk.cpio "extract fstab.default fstab.default"
-            awk '
-              /^(system|product|vendor|odm)[[:space:]]/ {
-                line_erofs = $0
-                sub(/[[:space:]](ext4|erofs)[[:space:]]/, "\terofs\t", line_erofs)
-                line_ext4 = $0
-                sub(/[[:space:]](ext4|erofs)[[:space:]]/, "\text4\t", line_ext4)
-                print line_erofs
-                print line_ext4
-                next
-              }
-              { print }
-            ' fstab.default > fstab.default.new
-            mv -f fstab.default.new fstab.default
-            magiskboot cpio ramdisk.cpio "add 0644 fstab.default fstab.default"
+                    if [ -f ramdisk.cpio ]; then
+            for fstab_name in fstab.default fstab.emmc fstab.qcom; do
+              if magiskboot cpio ramdisk.cpio "extract ${fstab_name} ${fstab_name}" 2>/dev/null && [ -f "$fstab_name" ]; then
+                awk '
+                  /^(system|system_ext|product|vendor|odm)[[:space:]]/ {
+                    line_erofs = $0
+                    sub(/[[:space:]](ext4|erofs)[[:space:]]/, "\terofs\t", line_erofs)
+                    line_ext4 = $0
+                    sub(/[[:space:]](ext4|erofs)[[:space:]]/, "\text4\t", line_ext4)
+                    print line_erofs
+                    print line_ext4
+                    next
+                  }
+                  { print }
+                ' "$fstab_name" > "${fstab_name}.new"
+                mv -f "${fstab_name}.new" "$fstab_name"
+                echo "=== ${fstab_name} ==="
+                grep -E '^(system|system_ext|product|vendor|odm)[[:space:]]' "$fstab_name" || true
+                magiskboot cpio ramdisk.cpio "add 0644 ${fstab_name} ${fstab_name}"
+              fi
+            done
             magiskboot cpio ramdisk.cpio test
           fi
 
           magiskboot repack boot.img boot_daydream.img
+          cp -f boot_daydream.img "$GITHUB_WORKSPACE/$BASE_BOOT"
 
           for target_dir in \
             "$GITHUB_WORKSPACE/out/target/a52xq/work_dir/kernel" \
@@ -201,7 +207,6 @@ jobs:
             cp -f boot_daydream.img "$target_dir/boot.img"
           done
           ls -lh boot_daydream.img
-
 
 
       - name: Build UN1CA for a52xq
