@@ -304,7 +304,7 @@ BLUETOOTH_MAIN()
         BLUETOOTH_PATCH "$APP" "$MODPATH/xlna/Bluetooth.apk/0001-$ACTION-SUPPORT_XLNA_CONTROL-support.patch" || return 1
     fi
     if [ "$SOURCE_PLATFORM_SDK_VERSION" -lt 37 ]; then
-        HEX_PATCH "$BLUETOOTH_PAYLOAD/lib64/libbluetooth_jni.so" 28f7773948050037 28f777392a000014 || return 1
+        #HEX_PATCH "$BLUETOOTH_PAYLOAD/lib64/libbluetooth_jni.so" 28f7773948050037 28f777392a000014 || return 1
     else
         LOG "- Selecting the genuine target VaultKeeper backend (One UI 9 JNI unchanged)"
         BLUETOOTH_RUNTIME vaultkeeper "$FW_DIR/$SOURCE_FIRMWARE_PATH" "$FW_DIR/$TARGET_FIRMWARE_PATH" \
