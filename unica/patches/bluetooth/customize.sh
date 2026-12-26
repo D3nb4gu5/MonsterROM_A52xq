@@ -305,6 +305,7 @@ BLUETOOTH_MAIN()
     fi
     if [ "$SOURCE_PLATFORM_SDK_VERSION" -lt 37 ]; then
         #HEX_PATCH "$BLUETOOTH_PAYLOAD/lib64/libbluetooth_jni.so" 28f7773948050037 28f777392a000014 || return 1
+        :
     else
         LOG "- Selecting the genuine target VaultKeeper backend (One UI 9 JNI unchanged)"
         BLUETOOTH_RUNTIME vaultkeeper "$FW_DIR/$SOURCE_FIRMWARE_PATH" "$FW_DIR/$TARGET_FIRMWARE_PATH" \
